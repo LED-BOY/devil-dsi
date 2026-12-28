@@ -6,10 +6,10 @@ Play the original Diablo on the Nintendo DSi using DevilutionX and your own game
 
 | Version | What to expect | SD card package |
 | --- | --- | --- |
-| **R10 · Stable** | Tested on a DSi. Includes native-resolution gameplay rendering, configurable controls, and sound effects. | [Download R10](https://github.com/LED-BOY/devil-dsi/releases/download/r10/devilutionx-dsi-engine-r10.zip) |
-| **R11 · Prerelease** | Adds hold-X ground item highlighting and optional music. The ARM build and host tests passed. Audio quality and frame timing still need testing on a DSi. | [Download R11](https://github.com/LED-BOY/devil-dsi/releases/download/r11/devilutionx-dsi-engine-r11.zip) |
+| **R11 · Stable** | Hold X to highlight ground items. Enable optional music in Nintendo DSi settings. | [Download R11](https://github.com/LED-BOY/devil-dsi/releases/download/r11/devilutionx-dsi-engine-r11.zip) |
+| **R12 · Prerelease** | Skips unused dungeon tile rows and reduces repeated work in Fastest mode. Hardware measurements are pending. | [Download R12](https://github.com/LED-BOY/devil-dsi/releases/download/r12/devilutionx-dsi-engine-r12.zip) |
 
-The `main` branch contains the R11 engine source. Each release page includes notes, a standalone executable, and checksums. [R10 release](https://github.com/LED-BOY/devil-dsi/releases/tag/r10) · [R11 release](https://github.com/LED-BOY/devil-dsi/releases/tag/r11)
+See the [R12 testing notes](R12_NOTES.md) and [all releases](https://github.com/LED-BOY/devil-dsi/releases) for details and checksums.
 
 ## Install on a DSi
 
@@ -17,7 +17,7 @@ The `main` branch contains the R11 engine source. Each release page includes not
 2. Copy `DIABDAT.MPQ` from your own copy of Diablo to `sd:/devilutionx/DIABDAT.MPQ`.
 3. Open TWiLight Menu++ and launch `sd:/devilutionx-dsi.nds` in **DSi mode**.
 
-To upgrade an existing R10 installation to R11, replace `sd:/devilutionx-dsi.nds` with the R11 executable, keeping that filename. Keep your game data, settings, and saves.
+To upgrade an existing R11 installation to R12, replace `sd:/devilutionx-dsi.nds` with the R12 executable, keeping that filename. Keep your game data, settings, and saves.
 
 ## Controls and settings
 
@@ -28,15 +28,11 @@ To upgrade an existing R10 installation to R11, replace `sd:/devilutionx-dsi.nds
 | Right-click at the pointer | L |
 | Use a healing potion | R |
 | Interact with a door, chest, or item | Tap X |
-| Highlight items on the ground (R11) | Hold X for 0.3 seconds. Release to hide the green outlines. |
+| Highlight items on the ground (R11 and later) | Hold X for 0.3 seconds. Release to hide the green outlines. |
 | Toggle the top-screen map | Hold START and press Down |
 | Pan the magnified menu view | Hold L + R and use the D-pad, or touch the bottom screen while holding both buttons |
 
-Open **Settings → Nintendo DSi** to configure the shoulder buttons, menu zoom, top map, drawing mode, enemy outlines, sound effects, and performance display. In R11, enable **Music** here to hear the menu, town, and dungeon tracks from your game archive. Music defaults to off and has its own switch.
-
-## Proposed next version · R12
-
-The proposed focus is brief pauses during crowded fights. To help narrow down the cause, enable **Performance Stats** on R11, load the same save, and repeat the same fight once with music off and once with it on. Keep the drawing and map settings the same. Report the FPS, slowest frame time, and whether the audio cuts out during a pause. These measurements will guide the first R12 optimization.
+Open **Settings → Nintendo DSi** to configure the shoulder buttons, menu zoom, top map, drawing mode, enemy outlines, sound effects, and performance display. Enable **Music** here to hear the menu, town, and dungeon tracks from your game archive. Music defaults to off and has its own switch.
 
 ## Build on Windows
 

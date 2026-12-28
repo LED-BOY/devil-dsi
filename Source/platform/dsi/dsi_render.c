@@ -138,6 +138,56 @@ static DSI_INLINE void WritePackedSpan(unsigned x, unsigned y, unsigned length, 
     }
 }
 
+DSI_HOT int DsiDrawPackedTile(uint8_t *base, unsigned pitch, int width, int height,
+    int x, int y, enum DsiTileShape shape, const uint8_t *src, const uint8_t *map)
+{
+    if (!DsiSceneSampling || !scene_packed || base != scene_base || pitch != scene_pitch
+        || width != SceneWidth || height <= 0 || height > (int)scene_height)
+        return 0;
+
+    const int triangle = shape == DSI_LEFT_TRIANGLE || shape == DSI_RIGHT_TRIANGLE;
+    const int left = shape == DSI_LEFT_TRIANGLE || shape == DSI_LEFT_TRAPEZOID;
+    const int rows = triangle ? 31 : 32;
+    if (x <= -32 || x >= width || y < 0 || y >= height + rows - 1) return 1;
+
+    /* previous_y indexes storage. Balanced uses the even rows of the
+     * native grid, while Fastest stores its samples in consecutive rows. */
+    const unsigned stride = world_fast_mode == 1 ? 2 : 1;
+    const uint16_t *logical_y = world_fast_mode == 1 ? scene_grids[0].y : scene_y;
+    int row = scene_previous_y[y < height ? y : height - 1];
+    for (; row >= 0; row -= (int)stride) {
+        const int sy = logical_y[row];
+        const int line = y - sy;
+        if (line >= rows) break;
+        int length = 32;
+        int offset = line * 32;
+        if (shape != DSI_SQUARE) {
+            /* Reencoded CEL rows grow by two pixels up to row 15.
+             * The upper half either narrows again or stays rectangular. */
+            if (line < 16) {
+                length = 2 * (line + 1);
+                offset = line * (line + 1);
+            } else if (triangle) {
+                const int remaining = 31 - line;
+                length = 2 * remaining;
+                offset = 512 - remaining * (remaining + 1);
+            } else {
+                offset = 272 + (line - 16) * 32;
+            }
+        }
+        int start = left ? x + 32 - length : x;
+        const int end = start + length < width ? start + length : width;
+        if (start < 0) {
+            offset -= start;
+            start = 0;
+        }
+        if (start < end)
+            WritePackedSpan(start, sy, end - start, src ? src + offset : NULL,
+                0, src ? map : NULL, NULL, 0, 0);
+    }
+    return 1;
+}
+
 #define SPRITE_CACHE_BYTES 4096
 #define SPRITE_CACHE_RUNS 512
 /* Raw source comparisons handle allocations reused at the same address, and
@@ -375,10 +425,16 @@ void DsiEndWorldSamples(void)
             memcpy(scene_pixels + y * DSI_WIDTH, scene_pixels + (y - 1) * DSI_WIDTH, DSI_WIDTH);
     } else {
         /* Expand Fastest in reverse so unread samples stay intact. */
-        for (unsigned y = scene_rows; y-- > 0;) {
-            const uint8_t *src = scene_pixels + (y / 2) * DSI_WIDTH;
-            uint8_t *dst = scene_pixels + y * DSI_WIDTH;
-            for (unsigned x = DSI_WIDTH; x-- > 0;) dst[x] = src[x / 2];
+        for (unsigned row = (scene_rows + 1) / 2; row-- > 0;) {
+            const uint8_t *src = scene_pixels + row * DSI_WIDTH;
+            uint8_t *dst = scene_pixels + 2 * row * DSI_WIDTH;
+            for (unsigned x = DSI_WIDTH / 2; x-- > 0;) {
+                const uint8_t pixel = src[x];
+                dst[2 * x] = pixel;
+                dst[2 * x + 1] = pixel;
+            }
+            if (2 * row + 1 < scene_rows)
+                memcpy(dst + DSI_WIDTH, dst, DSI_WIDTH);
         }
     }
     world_fast_mode = 0;

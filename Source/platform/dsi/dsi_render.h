@@ -19,6 +19,13 @@ void DsiClearSpriteCache(void);
 /* Sample the existing camera at the physical display grid during world drawing.
  * UI rendering is outside this scope. Retains a logical canvas for engine APIs. */
 extern int DsiSceneSampling;
+enum DsiTileShape {
+    DSI_SQUARE, DSI_LEFT_TRIANGLE, DSI_RIGHT_TRIANGLE,
+    DSI_LEFT_TRAPEZOID, DSI_RIGHT_TRAPEZOID
+};
+/* Solid, padding-free dungeon tiles only. A null source draws black. */
+int DsiDrawPackedTile(uint8_t *base, unsigned pitch, int width, int height,
+    int x, int y, enum DsiTileShape shape, const uint8_t *src, const uint8_t *map);
 void DsiBeginSceneSamples(uint8_t *base, unsigned pitch, unsigned width, unsigned canvasHeight, unsigned viewHeight);
 int DsiBeginPackedScene(uint8_t *base, unsigned pitch, unsigned width, unsigned height, unsigned viewHeight);
 /* World-only approximation. 0 = native, 1 = duplicate rows, 2 = 2x2 blocks.

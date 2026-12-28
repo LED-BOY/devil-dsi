@@ -1058,6 +1058,22 @@ DVL_ATTRIBUTE_HOT void RenderTileFrame(const Surface &out, const Lightmap &light
 
 	switch (maskType) {
 	case MaskType::Solid:
+#ifdef __DSI__
+		if (DsiSceneSampling && tile != TileType::TransparentSquare && !*GetOptions().Graphics.perPixelLighting) {
+			DsiTileShape shape;
+			switch (tile) {
+			case TileType::LeftTriangle: shape = DSI_LEFT_TRIANGLE; break;
+			case TileType::RightTriangle: shape = DSI_RIGHT_TRIANGLE; break;
+			case TileType::LeftTrapezoid: shape = DSI_LEFT_TRAPEZOID; break;
+			case TileType::RightTrapezoid: shape = DSI_RIGHT_TRAPEZOID; break;
+			default: shape = DSI_SQUARE; break;
+			}
+			if (DsiDrawPackedTile(out.begin(), dstPitch, out.w(), out.h(), position.x, position.y,
+			        shape, lightmap.isFullyDarkLightTable(tbl) ? nullptr : src,
+			        lightmap.isFullyLitLightTable(tbl) ? nullptr : tbl))
+				break;
+		}
+#endif
 		RenderTileDispatch</*Transparent=*/false>(tile, dst, dstPitch, src, tbl, lightmap, clip);
 		break;
 	case MaskType::Transparent:
@@ -1087,6 +1103,13 @@ void world_draw_black_tile(const Surface &out, int sx, int sy)
 #endif
 	const Clip clipLeft = CalculateClip(sx, sy, Width, TriangleHeight, out);
 	if (clipLeft.height <= 0) return;
+#ifdef __DSI__
+	if (DsiSceneSampling && DsiDrawPackedTile(out.begin(), out.pitch(), out.w(), out.h(),
+	        sx, sy, DSI_LEFT_TRIANGLE, nullptr, nullptr)) {
+		DsiDrawPackedTile(out.begin(), out.pitch(), out.w(), out.h(), sx + Width, sy, DSI_RIGHT_TRIANGLE, nullptr, nullptr);
+		return;
+	}
+#endif
 	Clip clipRight;
 	clipRight.top = clipLeft.top;
 	clipRight.bottom = clipLeft.bottom;

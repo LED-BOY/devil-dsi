@@ -128,6 +128,58 @@ static int check_mode(int mode, unsigned view_height)
     return 0;
 }
 
+/* Walk the original bottom-up CEL stream sequentially, including rows
+ * skipped by the packed renderer, to check offsets and clipping. */
+static int check_tiles(int mode, unsigned height)
+{
+    uint8_t tile[1024];
+    for (unsigned i = 0; i < sizeof(tile); ++i) tile[i] = next_random();
+    for (int shape = DSI_SQUARE; shape <= DSI_RIGHT_TRAPEZOID; ++shape) {
+        const int triangle = shape == DSI_LEFT_TRIANGLE || shape == DSI_RIGHT_TRIANGLE;
+        const int left = shape == DSI_LEFT_TRIANGLE || shape == DSI_LEFT_TRAPEZOID;
+        for (int lighting = 0; lighting < 3; ++lighting) {
+            const uint8_t *pixels = lighting == 2 ? NULL : tile;
+            const uint8_t *table = lighting == 1 ? map : NULL;
+            DsiDiscardPackedScene();
+            memset(reference, 37, sizeof(reference));
+            if (!DsiBeginPackedScene(canvas, Pitch, Width, Height, height)) return 1;
+            DsiBeginWorldSamples(mode);
+            for (unsigned y = 0; y < height; ++y)
+                DsiSampleSpan(canvas + y * Pitch, NULL, Width, 37, NULL, NULL, 0);
+            for (int y = 9; y < (int)height + 32; y += 37) {
+                for (int x = -17; x < Width; x += 36) {
+                    if (!DsiDrawPackedTile(canvas, Pitch, Width, height, x, y, shape, pixels, table)) return 2;
+                    int offset = 0;
+                    for (int line = 0; line < (triangle ? 31 : 32); ++line) {
+                        int n = 32;
+                        if (shape != DSI_SQUARE && line < 16) n = (line + 1) * 2;
+                        if (triangle && line >= 16) n = (31 - line) * 2;
+                        for (int i = 0; i < n; ++i) {
+                            const int xx = x + (left ? 32 - n : 0) + i;
+                            if ((unsigned)xx >= Width || (unsigned)(y - line) >= height) continue;
+                            const uint8_t value = pixels ? pixels[offset + i] : 0;
+                            reference[(y - line) * Pitch + xx] = table ? table[value] : value;
+                        }
+                        offset += n;
+                    }
+                }
+            }
+            DsiEndSceneSamples(0);
+            unsigned rows;
+            const uint8_t *scene = DsiPackedScene(canvas, Pitch, &rows);
+            if (!scene || rows != (height * DSI_HEIGHT + Height - 1) / Height) return 3;
+            for (unsigned y = 0; y < rows; ++y) {
+                unsigned sy = (mode ? y & ~1u : y) * Height / DSI_HEIGHT;
+                for (unsigned x = 0; x < DSI_WIDTH; ++x) {
+                    unsigned sx = (mode == 2 ? x & ~1u : x) * Width / DSI_WIDTH;
+                    if (scene[y * DSI_WIDTH + x] != reference[sy * Pitch + sx]) return 4;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < Width; ++i) source[i] = i % 7 == 0 ? 0 : (i * 11) & 255;
@@ -149,10 +201,15 @@ int main(void)
     /* Menu reader uses the full logical grid even if fast drawing is requested. */
     memset(canvas, 0, sizeof(canvas));
     DsiBeginSceneSamples(canvas, Pitch, Width, Height, 352);
+    if (DsiDrawPackedTile(canvas, Pitch, Width, 352, 0, 31, DSI_SQUARE, source, NULL)) return 15;
     DsiBeginWorldSamples(2);
     if (!DsiSampleSpan(canvas + 2 * Pitch, NULL, Width, 77, NULL, NULL, 0)) return 13;
     DsiEndSceneSamples(1);
     if (canvas[2 * Pitch] != 77 || canvas[2 * Pitch + 637] != 77) return 14;
     puts("PASS: R9 fast drawing modes match sampled reference over 168000 spans, cached sprites, clipped viewports, native overlays, HUD and menu fallback");
+    for (int mode = 0; mode <= 2; ++mode) {
+        if (check_tiles(mode, 352) || check_tiles(mode, 480)) return 16;
+    }
+    puts("PASS: R12 packed tiles match 90 reference scenes across shapes, lighting, clipping and drawing modes");
     return 0;
 }
