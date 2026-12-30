@@ -1,5 +1,5 @@
 {
-  "version_suffix": "-DSi-R12",
+  "version_suffix": "-DSi-R13",
   "hardware_tested": false,
   "music_default": false,
   "item_highlight_hold_ms": 300,
@@ -38,18 +38,26 @@
     "includes_user_icon": true
   },
   "rom_bytes": 2198528,
-  "rom_sha256": "72238ab5a48b6665775030e6464717532912166aad77efc6e21875329b9e74b0",
+  "rom_sha256": "6a33f8edb10418a1eabe1264e8b77fb7598908bad3f2aadb2c36224e39c1958b",
   "rom_unit_code": 2,
   "cross_build": "passed",
   "host_tests": "passed",
   "itcm": {
-    "itcm_bytes": 6584,
+    "itcm_bytes": 10888,
     "itcm_available_bytes": 32736,
     "load_address": "0x2008d78",
     "kernels": {
+      "DsiDrawPackedRleTile": {
+        "address": "0x1ff8ee4",
+        "bytes": 1540
+      },
+      "DsiDrawCachedClx": {
+        "address": "0x1ff98ac",
+        "bytes": 2760
+      },
       "DsiDrawPackedTile": {
         "address": "0x1ff8a64",
-        "bytes": 1148
+        "bytes": 1152
       },
       "DsiBlitMapped": {
         "address": "0x1ff8794",
@@ -68,7 +76,7 @@
         "bytes": 144
       },
       "DsiSampleSpan": {
-        "address": "0x1ff8ee0",
+        "address": "0x1ff94e8",
         "bytes": 964
       },
       "dsi_present_index8": {

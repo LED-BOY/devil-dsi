@@ -1056,6 +1056,16 @@ DVL_ATTRIBUTE_HOT void RenderTileFrame(const Surface &out, const Lightmap &light
 	++DunRenderStats[DunRenderType { tile, maskType }];
 #endif
 
+#ifdef __DSI__
+	if (DsiSceneSampling && tile == TileType::TransparentSquare
+	    && (maskType == MaskType::Solid || maskType == MaskType::Transparent)
+	    && !*GetOptions().Graphics.perPixelLighting
+	    && DsiDrawPackedRleTile(out.begin(), dstPitch, out.w(), out.h(), position.x, position.y,
+	        height, src, lightmap.isFullyDarkLightTable(tbl), lightmap.isFullyLitLightTable(tbl) ? nullptr : tbl,
+	        maskType == MaskType::Transparent ? paletteTransparencyLookup : nullptr))
+		return;
+#endif
+
 	switch (maskType) {
 	case MaskType::Solid:
 #ifdef __DSI__

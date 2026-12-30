@@ -128,6 +128,22 @@ static int check_mode(int mode, unsigned view_height)
     return 0;
 }
 
+static int compare_packed(int mode, unsigned height)
+{
+    DsiEndSceneSamples(0);
+    unsigned rows;
+    const uint8_t *scene = DsiPackedScene(canvas, Pitch, &rows);
+    if (!scene || rows != (height * DSI_HEIGHT + Height - 1) / Height) return 1;
+    for (unsigned y = 0; y < rows; ++y) {
+        unsigned sy = (mode ? y & ~1u : y) * Height / DSI_HEIGHT;
+        for (unsigned x = 0; x < DSI_WIDTH; ++x) {
+            unsigned sx = (mode == 2 ? x & ~1u : x) * Width / DSI_WIDTH;
+            if (scene[y * DSI_WIDTH + x] != reference[sy * Pitch + sx]) return 2;
+        }
+    }
+    return 0;
+}
+
 /* Walk the original bottom-up CEL stream sequentially, including rows
  * skipped by the packed renderer, to check offsets and clipping. */
 static int check_tiles(int mode, unsigned height)
@@ -164,20 +180,82 @@ static int check_tiles(int mode, unsigned height)
                     }
                 }
             }
-            DsiEndSceneSamples(0);
-            unsigned rows;
-            const uint8_t *scene = DsiPackedScene(canvas, Pitch, &rows);
-            if (!scene || rows != (height * DSI_HEIGHT + Height - 1) / Height) return 3;
-            for (unsigned y = 0; y < rows; ++y) {
-                unsigned sy = (mode ? y & ~1u : y) * Height / DSI_HEIGHT;
-                for (unsigned x = 0; x < DSI_WIDTH; ++x) {
-                    unsigned sx = (mode == 2 ? x & ~1u : x) * Width / DSI_WIDTH;
-                    if (scene[y * DSI_WIDTH + x] != reference[sy * Pitch + sx]) return 4;
+            if (compare_packed(mode, height)) return 3;
+        }
+    }
+    return 0;
+}
+
+static int check_transparent(int mode, int rows, int lighting, int mixed)
+{
+    enum { View = 352 };
+    uint8_t encoded[32 * 64], pixels[32][32], opaque[32][32];
+    const uint8_t *table = lighting == 1 ? map : NULL;
+    DsiDiscardPackedScene();
+    memset(reference, 0, sizeof(reference));
+    if (!DsiBeginPackedScene(canvas, Pitch, Width, Height, View)) return 1;
+    DsiBeginWorldSamples(mode);
+    for (int level = 0; level < 2; ++level) {
+        /* Reuse the same storage for a different CEL after a level change. */
+        DsiClearTileRows();
+        unsigned size = 0;
+        for (int line = 0; line < rows; ++line) {
+            for (int x = 0; x < 32;) {
+                int n = 1 + next_random() % (32 - x);
+                const int solid = next_random() & 1;
+                encoded[size++] = solid ? n : -n;
+                for (int i = 0; i < n; ++i, ++x) {
+                    opaque[line][x] = solid;
+                    if (solid) encoded[size++] = pixels[line][x] = next_random();
+                }
+            }
+        }
+        for (int y = 6; y < View + rows; y += rows - 3) {
+            for (int x = -14; x < Width; x += 29) {
+                if (!DsiDrawPackedRleTile(canvas, Pitch, Width, View, x, y, rows, encoded,
+                        lighting == 2, table, mixed ? blend : NULL)) return 2;
+                for (int line = 0; line < rows; ++line) {
+                    if ((unsigned)(y - line) >= View) continue;
+                    for (int i = 0; i < 32; ++i) {
+                        if (!opaque[line][i] || (unsigned)(x + i) >= Width) continue;
+                        uint8_t *dst = reference + (y - line) * Pitch + (x + i);
+                        uint8_t v = lighting == 2 ? 0 : pixels[line][i];
+                        if (table) v = table[v];
+                        *dst = mixed ? (table ? blend[*dst][v] : blend[v][*dst]) : v;
+                    }
                 }
             }
         }
     }
-    return 0;
+    return compare_packed(mode, View);
+}
+
+static int check_sprite_lighting(int mode)
+{
+    /* 8x6, with an empty row, a fill crossing a row boundary and literals. */
+    uint8_t sprite[] = { 8, 181, 31, 250, 11, 22, 33, 44, 55, 66, 8, 183, 40, 8 };
+    uint8_t light[256];
+    DsiDiscardPackedScene();
+    DsiClearSpriteCache();
+    memset(reference, 0, sizeof(reference));
+    if (!DsiBeginPackedScene(canvas, Pitch, Width, Height, 352)) return 1;
+    DsiBeginWorldSamples(mode);
+    for (int n = 0; n < 600; ++n) {
+        int x = (n % 3 == 0 ? -4 : n % 3 == 1 ? 635 : n);
+        int y = n % 357;
+        for (int i = 0; i < 256; ++i) light[i] = i + n;
+        const uint8_t *table = n % 4 ? light : NULL;
+        sprite[2] = n / 30;
+        if (n == 0) DsiDrawCachedClx(canvas, Pitch, Width, 352, x, y, sprite, sizeof(sprite), 8, 6, table);
+        if (!DsiDrawCachedClx(canvas, Pitch, Width, 352, x, y, sprite, sizeof(sprite), 8, 6, table)) return 2;
+        for (int p = 8; p < 40; ++p) {
+            int xx = x + p % 8, yy = y - p / 8;
+            if ((p >= 24 && p < 32) || (unsigned)xx >= Width || (unsigned)yy >= 352) continue;
+            uint8_t value = p < 18 ? sprite[2] : p < 24 ? sprite[4 + p - 18] : 40;
+            reference[yy * Pitch + xx] = table ? table[value] : value;
+        }
+    }
+    return compare_packed(mode, 352);
 }
 
 int main(void)
@@ -211,5 +289,13 @@ int main(void)
         if (check_tiles(mode, 352) || check_tiles(mode, 480)) return 16;
     }
     puts("PASS: R12 packed tiles match 90 reference scenes across shapes, lighting, clipping and drawing modes");
+    for (int mode = 0; mode < 3; ++mode) {
+        if (check_sprite_lighting(mode)) return 17;
+        for (int rows = 16; rows <= 32; rows += 16)
+            for (int lighting = 0; lighting < 3; ++lighting)
+                for (int mixed = 0; mixed < 2; ++mixed)
+                    if (check_transparent(mode, rows, lighting, mixed)) return 18;
+    }
+    puts("PASS: R13 transparent tiles match 36 reference scenes and 1800 sprite draws with changing lighting");
     return 0;
 }

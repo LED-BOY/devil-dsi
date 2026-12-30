@@ -138,11 +138,27 @@ static DSI_INLINE void WritePackedSpan(unsigned x, unsigned y, unsigned length, 
     }
 }
 
+static DSI_INLINE int IsSceneSurface(const uint8_t *base, unsigned pitch, int width, int height)
+{
+    return DsiSceneSampling && base == scene_base && pitch == scene_pitch
+        && width == SceneWidth && height > 0 && height <= (int)scene_height;
+}
+
+/* Balanced stores its samples in even rows of the native grid. */
+static DSI_INLINE int SampleY(int row)
+{
+    return world_fast_mode == 1 ? scene_grids[0].y[row] : scene_y[row];
+}
+
+static DSI_INLINE int RowStride(void)
+{
+    return world_fast_mode == 1 ? 2 : 1;
+}
+
 DSI_HOT int DsiDrawPackedTile(uint8_t *base, unsigned pitch, int width, int height,
     int x, int y, enum DsiTileShape shape, const uint8_t *src, const uint8_t *map)
 {
-    if (!DsiSceneSampling || !scene_packed || base != scene_base || pitch != scene_pitch
-        || width != SceneWidth || height <= 0 || height > (int)scene_height)
+    if (!scene_packed || !IsSceneSurface(base, pitch, width, height))
         return 0;
 
     const int triangle = shape == DSI_LEFT_TRIANGLE || shape == DSI_RIGHT_TRIANGLE;
@@ -150,13 +166,9 @@ DSI_HOT int DsiDrawPackedTile(uint8_t *base, unsigned pitch, int width, int heig
     const int rows = triangle ? 31 : 32;
     if (x <= -32 || x >= width || y < 0 || y >= height + rows - 1) return 1;
 
-    /* previous_y indexes storage. Balanced uses the even rows of the
-     * native grid, while Fastest stores its samples in consecutive rows. */
-    const unsigned stride = world_fast_mode == 1 ? 2 : 1;
-    const uint16_t *logical_y = world_fast_mode == 1 ? scene_grids[0].y : scene_y;
     int row = scene_previous_y[y < height ? y : height - 1];
-    for (; row >= 0; row -= (int)stride) {
-        const int sy = logical_y[row];
+    for (; row >= 0; row -= RowStride()) {
+        const int sy = SampleY(row);
         const int line = y - sy;
         if (line >= rows) break;
         int length = 32;
@@ -188,6 +200,77 @@ DSI_HOT int DsiDrawPackedTile(uint8_t *base, unsigned pitch, int width, int heig
     return 1;
 }
 
+/* A level owns the compressed CEL bytes. Cache only the starts of the
+ * rows, so a tile can be reused at any position and light level. */
+typedef struct {
+    const uint8_t *src;
+    uint16_t offset[32];
+    unsigned height;
+} TileRows;
+static TileRows tile_rows[256];
+
+void DsiClearTileRows(void)
+{
+    memset(tile_rows, 0, sizeof(tile_rows));
+}
+
+static int IndexTileRows(TileRows *entry, const uint8_t *src, int rows)
+{
+    const uint8_t *p = src;
+    entry->src = NULL;
+    for (int i = 0; i < rows; ++i) {
+        entry->offset[i] = p - src;
+        int remaining = 32;
+        while (remaining > 0) {
+            const int run = (int8_t)*p++;
+            if (!run || run > remaining || -run > remaining) return 0;
+            if (run > 0) p += run;
+            remaining -= run > 0 ? run : -run;
+        }
+    }
+    entry->height = rows;
+    entry->src = src;
+    return 1;
+}
+
+DSI_HOT int DsiDrawPackedRleTile(uint8_t *base, unsigned pitch, int width, int height,
+    int x, int y, int rows, const uint8_t *src, int dark, const uint8_t *map,
+    const uint8_t blend[256][256])
+{
+    if (!scene_packed || !IsSceneSurface(base, pitch, width, height)
+        || !src || (rows != 16 && rows != 32)) return 0;
+    if (x <= -32 || x >= width || y < 0 || y >= height + rows - 1) return 1;
+    const uintptr_t key = (uintptr_t)src;
+    TileRows *entry = &tile_rows[(key ^ (key >> 8) ^ (key >> 16)) & 255];
+    if ((entry->src != src || entry->height != (unsigned)rows)
+        && !IndexTileRows(entry, src, rows)) return 0;
+
+    if (dark) map = NULL;
+    int row = scene_previous_y[y < height ? y : height - 1];
+    for (; row >= 0; row -= RowStride()) {
+        const int sy = SampleY(row);
+        const int line = y - sy;
+        if (line >= rows) break;
+        const uint8_t *p = src + entry->offset[line];
+        int column = x;
+        while (column < x + 32 && column < width) {
+            const int run = (int8_t)*p++;
+            if (run < 0) {
+                column -= run;
+                continue;
+            }
+            const int first = column < 0 ? 0 : column;
+            const int end = column + run < width ? column + run : width;
+            if (first < end)
+                WritePackedSpan(first, sy, end - first, dark ? NULL : p + (first - column),
+                    0, map, blend, map != NULL, 0);
+            p += run;
+            column += run;
+        }
+    }
+    return 1;
+}
+
 #define SPRITE_CACHE_BYTES 4096
 #define SPRITE_CACHE_RUNS 512
 /* Raw source comparisons handle allocations reused at the same address, and
@@ -199,7 +282,7 @@ typedef struct {
     int ready, mapped;
     uint8_t source[SPRITE_CACHE_BYTES], colors[SPRITE_CACHE_BYTES], map[256];
     SpriteRun runs[SPRITE_CACHE_RUNS];
-    uint16_t rowEnd[256];
+    uint16_t rowStart[257];
 } SpriteCache;
 static SpriteCache sprite_cache[SPRITE_CACHE_SLOTS];
 static unsigned sprite_age;
@@ -248,15 +331,19 @@ static int PrepareSpriteRuns(SpriteCache *entry, const uint8_t *src)
         }
     }
     if (pixel != total) return 0;
-    for (unsigned i = 0; i < count; ++i)
-        entry->rowEnd[entry->runs[i].y] = i + 1;
+    /* Empty rows have equal start/end indices, including the tail. */
+    unsigned next = 0;
+    for (unsigned row = 0; row <= entry->height; ++row) {
+        while (next < count && entry->runs[next].y < row) ++next;
+        entry->rowStart[row] = next;
+    }
     entry->count = count;
     memcpy(entry->source, src, entry->size);
     entry->mapped = 0;
     return 1;
 }
 
-int DsiDrawCachedClx(uint8_t *dst, unsigned pitch, int outWidth, int outHeight,
+DSI_HOT int DsiDrawCachedClx(uint8_t *dst, unsigned pitch, int outWidth, int outHeight,
     int x, int y, const uint8_t *src, unsigned size, unsigned width, unsigned height, const uint8_t *map)
 {
     SpriteCache *entry, *a, *b;
@@ -285,6 +372,29 @@ int DsiDrawCachedClx(uint8_t *dst, unsigned pitch, int outWidth, int outHeight,
         }
         entry->ready = 1;
     }
+    const int sampleScene = IsSceneSurface(dst, pitch, outWidth, outHeight);
+    if (sampleScene && scene_packed) {
+        /* Apply the current lighting table only to displayed samples. Two
+         * monsters sharing a frame can have different light levels. */
+        int row = scene_previous_y[y < outHeight ? y : outHeight - 1];
+        for (; row >= 0; row -= RowStride()) {
+            const int sy = SampleY(row);
+            const unsigned line = y - sy;
+            if (line >= height) break;
+            const unsigned end = entry->rowStart[line + 1];
+            for (i = entry->rowStart[line]; i < end; ++i) {
+                const SpriteRun *run = &entry->runs[i];
+                const int start = x + run->x;
+                const int left = start < 0 ? 0 : start;
+                const int right = start + run->length < outWidth ? start + run->length : outWidth;
+                if (left >= right) continue;
+                const uint8_t *data = entry->source + run->offset;
+                WritePackedSpan(left, sy, right - left, run->fill ? NULL : data + (left - start),
+                    *data, map, NULL, 0, 0);
+            }
+        }
+        return 1;
+    }
     colors = entry->source;
     if (map) {
         if (!entry->mapped || memcmp(entry->map, map, 256)) {
@@ -294,8 +404,6 @@ int DsiDrawCachedClx(uint8_t *dst, unsigned pitch, int outWidth, int outHeight,
         }
         colors = entry->colors;
     }
-    const int sampleScene = DsiSceneSampling && dst == scene_base
-        && pitch == scene_pitch && outWidth == SceneWidth && outHeight <= (int)scene_height;
     for (i = 0; i < entry->count; ++i) {
         const SpriteRun *run = &entry->runs[i];
         int yy = y - run->y, left, right;
@@ -303,7 +411,7 @@ int DsiDrawCachedClx(uint8_t *dst, unsigned pitch, int outWidth, int outHeight,
         uint8_t *out;
         if (yy < 0) break;
         if (yy >= outHeight || (sampleScene && !scene_row[yy])) {
-            i = entry->rowEnd[run->y] - 1;
+            i = entry->rowStart[run->y + 1] - 1;
             continue;
         }
         left = x + run->x; right = left + run->length;
@@ -315,13 +423,9 @@ int DsiDrawCachedClx(uint8_t *dst, unsigned pitch, int outWidth, int outHeight,
         if (sampleScene) {
             /* The sprite cache already knows the row and column. */
             const uint8_t *data = run->fill ? NULL : colors + run->offset + skip;
-            if (scene_packed) {
-                WritePackedSpan(left, yy, right - left, data, colors[run->offset], NULL, NULL, 0, 0);
-            } else {
-                for (unsigned i = scene_next_x[left]; i < scene_next_x[right]; ++i) {
-                    const unsigned k = scene_x[i] - left;
-                    out[k] = data ? data[k] : colors[run->offset];
-                }
+            for (unsigned i = scene_next_x[left]; i < scene_next_x[right]; ++i) {
+                const unsigned k = scene_x[i] - left;
+                out[k] = data ? data[k] : colors[run->offset];
             }
             continue;
         }

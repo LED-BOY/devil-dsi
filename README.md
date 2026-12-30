@@ -7,9 +7,9 @@ Play the original Diablo on the Nintendo DSi using DevilutionX and your own game
 | Version | What to expect | SD card package |
 | --- | --- | --- |
 | **R11 · Stable** | Hold X to highlight ground items. Enable optional music in Nintendo DSi settings. | [Download R11](https://github.com/LED-BOY/devil-dsi/releases/download/r11/devilutionx-dsi-engine-r11.zip) |
-| **R12 · Prerelease** | Skips unused dungeon tile rows and reduces repeated work in Fastest mode. Hardware measurements are pending. | [Download R12](https://github.com/LED-BOY/devil-dsi/releases/download/r12/devilutionx-dsi-engine-r12.zip) |
+| **R13 · Prerelease** | Speeds up transparent tiles and sprites under changing light. DSi FPS measurements are pending. | [Download R13](https://github.com/LED-BOY/devil-dsi/releases/download/r13/devilutionx-dsi-engine-r13.zip) |
 
-See the [R12 testing notes](R12_NOTES.md) and [all releases](https://github.com/LED-BOY/devil-dsi/releases) for details and checksums.
+See the [R13 testing notes](R13_NOTES.md) and [all releases](https://github.com/LED-BOY/devil-dsi/releases) for details and checksums.
 
 ## Install on a DSi
 
@@ -17,7 +17,7 @@ See the [R12 testing notes](R12_NOTES.md) and [all releases](https://github.com/
 2. Copy `DIABDAT.MPQ` from your own copy of Diablo to `sd:/devilutionx/DIABDAT.MPQ`.
 3. Open TWiLight Menu++ and launch `sd:/devilutionx-dsi.nds` in **DSi mode**.
 
-To upgrade an existing R11 installation to R12, replace `sd:/devilutionx-dsi.nds` with the R12 executable, keeping that filename. Keep your game data, settings, and saves.
+To upgrade an existing R11 or R12 installation to R13, replace `sd:/devilutionx-dsi.nds` with the R13 executable, keeping that filename. Keep your game data, settings, and saves.
 
 ## Controls and settings
 

@@ -8,6 +8,7 @@
 #include <string_view>
 #ifdef __DSI__
 #include "platform/dsi/dsi_audio.h"
+#include "platform/dsi/dsi_render.h"
 #include "platform/dsi/dsi_trace.h"
 #include "platform/dsi/dsi_video.h"
 #endif
@@ -1415,6 +1416,10 @@ void DiabloDeinit()
 std::expected<void, std::string> LoadLvlGFX()
 {
 	assert(pDungeonCels == nullptr);
+#ifdef __DSI__
+	// A new level can reuse the previous dungeon CEL allocation.
+	DsiClearTileRows();
+#endif
 	constexpr int SpecialCelWidth = 64;
 
 	const auto loadAll = [](const char *cel, const char *til, const char *special) -> std::expected<void, std::string> {

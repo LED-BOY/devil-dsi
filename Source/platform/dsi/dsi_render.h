@@ -26,6 +26,11 @@ enum DsiTileShape {
 /* Solid, padding-free dungeon tiles only. A null source draws black. */
 int DsiDrawPackedTile(uint8_t *base, unsigned pitch, int width, int height,
     int x, int y, enum DsiTileShape shape, const uint8_t *src, const uint8_t *map);
+/* CEL frames are immutable until the next level load. */
+void DsiClearTileRows(void);
+int DsiDrawPackedRleTile(uint8_t *base, unsigned pitch, int width, int height,
+    int x, int y, int rows, const uint8_t *src, int dark, const uint8_t *map,
+    const uint8_t blend[256][256]);
 void DsiBeginSceneSamples(uint8_t *base, unsigned pitch, unsigned width, unsigned canvasHeight, unsigned viewHeight);
 int DsiBeginPackedScene(uint8_t *base, unsigned pitch, unsigned width, unsigned height, unsigned viewHeight);
 /* World-only approximation. 0 = native, 1 = duplicate rows, 2 = 2x2 blocks.
